@@ -41,7 +41,7 @@ This is BeautifulSoup's `get_text()` on three of the pages:
 
 ```console
 $ smallprint --only cells-glued,footnote-price,zero-size -- python get_text.py
-smallprint 0.1.0  3 pages  python get_text.py
+smallprint 0.1.1  3 pages  python get_text.py
 
 A reader sees this. The output should have it.
 
@@ -91,7 +91,7 @@ def test_nothing_visible_goes_missing():
 
 ## How it decides
 
-- **A real browser has the last word.** [`tools/verify_in_browser.py`](tools/verify_in_browser.py) opens each page in
+- **A real browser has the last word.** [`tools/verify_in_browser.py`](https://github.com/kadirbalalan/smallprint/blob/main/tools/verify_in_browser.py) opens each page in
   Chromium and reads the text from the layout: what takes up space, what touches, what is cut off. CI fails if an answer
   in this repository is not what a reader sees. Two answers are mine and not the browser's: that a footnote number is not
   part of the price before it, and that alt text counts as text. Both pages are debatable for that reason.
@@ -105,7 +105,7 @@ def test_nothing_visible_goes_missing():
 
 ## How well-known tools do
 
-[RESULTS.md](RESULTS.md) has 18 ways to call 10 packages, and a browser's own `innerText`, with versions, written by one script. It is
+[RESULTS.md](https://github.com/kadirbalalan/smallprint/blob/main/RESULTS.md) has 18 ways to call 10 packages, and a browser's own `innerText`, with versions, written by one script. It is
 not a ranking. Three things stood out:
 
 - **Nothing kept out all the hidden text, not even a browser.** Text at font size zero, in white on white and far off the
