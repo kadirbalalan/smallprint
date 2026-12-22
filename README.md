@@ -21,7 +21,7 @@ through.
 You need [uv](https://docs.astral.sh/uv/). Nothing else, no key, no account.
 
 ```bash
-uvx --from git+https://github.com/kadirbalalan/smallprint --with trafilatura smallprint -- trafilatura
+uvx --with trafilatura smallprint -- trafilatura
 ```
 
 Put your own command after the `--`. It gets the HTML on standard input and prints text, Markdown or JSON:
@@ -33,7 +33,7 @@ smallprint -- mytool {url}                    # or from a local web server
 smallprint 'mytool | tidy-up'                 # or a whole shell line
 ```
 
-(From here on the examples assume `uv tool install git+https://github.com/kadirbalalan/smallprint`.)
+(From here on the examples assume `uv tool install smallprint` or `pip install smallprint`.)
 
 ## What you get
 
@@ -70,7 +70,7 @@ The exit code is 1 when visible text went wrong or a page could not be read at a
 this kind of problem in a real tool, or the documentation of the element. Add your command, and it prints what your tool
 made of the page.
 
-In a Python test, after `uv add --dev "smallprint @ git+https://github.com/kadirbalalan/smallprint"`:
+In a Python test, after `uv add --dev smallprint`:
 
 ```python
 from smallprint import check
