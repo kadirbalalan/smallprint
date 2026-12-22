@@ -24,6 +24,11 @@ def trafilatura_markdown(html):
     return trafilatura.extract(html, output_format="markdown")
 
 
+def trafilatura_html2txt(html):
+    import trafilatura
+    return trafilatura.html2txt(html)
+
+
 def readability_get_text(html):
     import lxml.html
     from readability import Document
@@ -39,6 +44,13 @@ def readability_markdownify(html):
 def html2text_default(html):
     import html2text
     return html2text.html2text(html)
+
+
+def html2text_sup(html):
+    import html2text
+    converter = html2text.HTML2Text()
+    converter.include_sup_sub = True
+    return converter.handle(html)
 
 
 def markdownify_default(html):
@@ -95,6 +107,12 @@ def resiliparse_default(html):
 def resiliparse_main_content(html):
     from resiliparse.extract.html2text import extract_plain_text
     return extract_plain_text(html, main_content=True)
+
+
+def resiliparse_skip(html):
+    from resiliparse.extract.html2text import extract_plain_text
+    hidden = ["[hidden]", "dialog:not([open])", '[style*="display: none"]', '[style*="display:none"]']
+    return extract_plain_text(html, skip_elements=hidden)
 
 
 def _docling(html, **options):

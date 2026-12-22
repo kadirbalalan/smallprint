@@ -10,9 +10,11 @@ import datetime
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from importlib.metadata import version
 from pathlib import Path
@@ -39,6 +41,7 @@ SETUPS = [
     ("docling_markdown", "docling-slim", "`convert_string(html)`, then `export_to_markdown()`"),
     ("docling_all", "docling-slim", "the same with `infer_furniture=False`"),
     ("html2text_default", "html2text", "`html2text(html)`"),
+    ("html2text_sup", "html2text", "`HTML2Text()` with `include_sup_sub`"),
     ("html_to_text_default", "html-to-text", "`convert(html)`"),
     ("html_to_text_selectors", "html-to-text", "`convert(html, …)`, `table` as `dataTable`, `dt` and `dd` as `block`"),
     ("justext_default", "justext", "`justext(html, stoplist)`, good paragraphs"),
@@ -51,11 +54,13 @@ SETUPS = [
     ("readability_markdownify", "readability-lxml", "`summary()`, then markdownify"),
     ("resiliparse_default", "resiliparse", "`extract_plain_text(html)`"),
     ("resiliparse_main_content", "resiliparse", "`extract_plain_text(html, main_content=True)`"),
+    ("resiliparse_skip", "resiliparse", "`extract_plain_text(html, skip_elements=[…])`, selectors for hidden elements"),
     ("selectolax_text", "selectolax", "`LexborHTMLParser(html).text()`"),
     ("selectolax_separator", "selectolax", '`strip_tags([…])`, then `text(separator=" ", strip=True)`'),
     ("trafilatura_default", "trafilatura", "`extract(html)`"),
     ("trafilatura_markdown", "trafilatura", '`extract(html, output_format="markdown")`'),
     ("trafilatura_recall", "trafilatura", "`extract(html, favor_recall, images, formatting)`"),
+    ("trafilatura_html2txt", "trafilatura", "`html2txt(html)`, everything and not only the article"),
     ("turndown_default", "turndown", "`turndown(html)`"),
     ("turndown_gfm", "turndown", "`turndown(html)` with the GFM plugin"),
 ]
@@ -112,7 +117,7 @@ class Worker:
         line = self.process.stdout.readline()
         if not line:
             self.errors.seek(0)
-            sys.exit(f"a tool has stopped:\n{self.errors.read()[-2000:]}")
+            raise SystemExit(f"a tool has stopped:\n{self.errors.read()[-2000:]}")
         answer = json.loads(line)
         if "error" in answer:
             raise ExtractorError(answer["error"])
@@ -131,12 +136,15 @@ def measure(row, extract):
         def keep(page, plain, outputs=outputs):
             if plain:
                 return extract(page.plain_html)
-            outputs.append(extract(page.html))
+            outputs.append("")  # stays if the tool fails
+            outputs[-1] = extract(page.html)
             return outputs[-1]
         report = check_pages(keep, all_pages(place))
         row.results[place] = {r.page.id: r for r in report.results}
         for part, sentence in FURNITURE.get(place, {}).items():
-            row.parts[place, part] = sum(match.find(sentence, text).outcome != match.LOST for text in outputs)
+            # An empty output leaves out the menu as well, and that is nothing to be proud of.
+            row.parts[place, part] = sum(not text.strip() or match.find(sentence, text).outcome != match.LOST
+                                         for text in outputs)
     return row
 
 
@@ -194,24 +202,30 @@ def table(head, rows):
     return [f"| {' | '.join(head)} |", f"|{'---|' * len(head)}", *(f"| {' | '.join(row)} |" for row in rows), ""]
 
 
+def words_in_sight(html):
+    html = re.sub(r"<(script|style|svg|noscript|template)\b.*?</\1>", " ", html, flags=re.S)
+    return len(re.sub(r"<[^>]*>", " ", html).split())
+
+
 def intro(rows, node):
-    sizes = [len(p.html.encode()) / 1000 for place in LAYOUTS for p in all_pages(place)]
+    full = [p.html for place in LAYOUTS for p in all_pages(place)]
+    sizes, words = [len(html.encode()) / 1000 for html in full], [words_in_sight(html) for html in full]
     return f"""\
 # What {len(rows)} setups do with the pages
 
 Written by `tools/compare.py` on {datetime.date.today()}, Python {platform.python_version()}, Node {node}.
 
-Every setup reads the {len(all_pages())} cases four times: **alone**, on a page of about one kilobyte, and in
-the middle of an article on three full pages of {min(sizes):.0f} to {max(sizes):.0f} kB, with menus, teasers,
-forms, a cookie notice and a footer: a **news** site, a handbook (**docs**) and a **shop**.
+Every setup reads the {len(all_pages())} cases four times: **alone**, on a page of about one kilobyte, and inside
+a longer article on three full pages: a **news** site, a handbook (**docs**) and a **shop**, with menus, teasers,
+forms, a cookie notice and a footer. The full pages have {min(words):,} to {max(words):,} words and {min(sizes):.0f}
+to {max(sizes):.0f} kB; most of the bytes are styles, icons and data for scripts, as on real pages.
 
 This is not a ranking. A converter that keeps everything and an extractor that looks for the article are
 different tools, and a converter never promised to leave hidden text or menus out. Setups with options use
 documented ones that helped here. If there is a better way to call a tool, please open an issue.
 
-`docling-slim` is the part of `docling` that reads HTML, without the models for PDFs. Firecrawl and Jina Reader are
-missing because they are hosted services: they would have to fetch the pages from a public address, and everything in
-this table runs on your own machine without a key.
+`docling-slim` is the part of `docling` that reads HTML, without the models for PDFs. Firecrawl and Jina Reader
+have not been tested yet. Both can run on your own machine, but as a server, and this script calls libraries.
 """
 
 
@@ -219,8 +233,9 @@ IN_NUMBERS = """\
 ## In numbers
 
 One number means the same count in all four places. Otherwise: alone / news / docs / shop. More is better in
-every column, if it is what you want from the tool. The last column counts five parts of each full page (menu,
-sidebar, teasers, footer, cookie notice). A part counts as left out if it is missing on most of the pages.
+every column, if it is what you want from the tool. The last column counts five things on each full page that
+are not the article, among them the menu, the footer and the cookie notice. One counts as left out if it is
+missing on most of the pages.
 """
 
 HOW_OFTEN = """\
@@ -243,7 +258,7 @@ def markdown(rows):
     parts = sum(len(f) for f in FURNITURE.values())
     out = [intro(rows, node), IN_NUMBERS]
     out += table(["Package", "Called as", f"Must be there, of {pages[MUST]}", f"Debatable, of {pages[DEBATABLE]}",
-                  f"Hidden text kept out, of {pages[HIDDEN]}", f"Parts around the article left out, of {parts}"],
+                  f"Hidden text kept out, of {pages[HIDDEN]}", f"Menus, teasers and notices left out, of {parts}"],
                  [[f"{r.package} {r.version}", r.call, count(r, MUST), count(r, DEBATABLE), count(r, HIDDEN),
                    str(len(r.left_out))] for r in rows])
     same = sum(map(the_same_everywhere, rows))
@@ -276,13 +291,16 @@ def main():
     parser.add_argument("--json", type=Path, help="also write every single result to this file")
     parser.add_argument("--channel", help="use an installed browser, for example chrome")
     args = parser.parse_args()
-    rows = []
     with tempfile.TemporaryDirectory(prefix="smallprint-") as folder:
-        for name, package, call in SETUPS:
+        def run(setup):
+            name, package, call = setup
             worker = Worker(name, package, args.channel, folder)
-            rows.append(measure(Row(package, package_version(package), call), worker))
+            row = measure(Row(package, package_version(package), call), worker)
             worker.close()
-            print(f"{name}: {count(rows[-1], MUST)}", flush=True)
+            print(f"{name}: {count(row, MUST)}", flush=True)
+            return row
+        with ThreadPoolExecutor(3) as pool:  # each setup has a process of its own
+            rows = list(pool.map(run, SETUPS))
     rows.append(run_browser(args.channel))
     args.out.write_text(markdown(rows), encoding="utf-8")
     if args.json:

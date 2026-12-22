@@ -142,6 +142,49 @@ def test_the_article_goes_on_around_the_awkward_part(layout):
             assert not page.control_after or text.index(page.control_after) < places[1]
 
 
+class Outline(HTMLParser):
+    """Which elements each sentence stands in."""
+
+    def __init__(self, html):
+        super().__init__()
+        self.open, self.places = [], []
+        self.feed(re.sub(r"<(style|script|svg)\b.*?</\1>", "", html, flags=re.S))
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in ("meta", "img", "br", "input", "link"):
+            self.open.append(tag)
+
+    def handle_endtag(self, tag):
+        assert self.open.pop() == tag
+
+    def handle_data(self, data):
+        if data.strip():
+            self.places.append((" ".join(data.split()), tuple(self.open)))
+
+    def where(self, words):
+        return next(place for text, place in self.places if words in text)
+
+
+@by_layout
+def test_the_parts_are_put_together_in_order(layout):
+    first, last = ([text for text, _ in Outline(_part(layout, name)).places if len(text) > 40]
+                   for name in ("before", "after"))
+    for page in all_pages(layout):
+        for html in (page.html, page.plain_html) if page.group != HIDDEN else (page.html,):
+            outline = Outline(html)
+            assert outline.open == []
+            headline = re.search(r"<h1>(.*?)</h1>", html)[1]
+            assert f"<title>{headline} | " in html
+            assert all(style in html for style in re.findall(r"<style>.*?</style>", page._source(), re.S))
+            order = [html.index(s) for s in ("<h1>", _part(layout, "before").split(">")[1][:40], page.control)]
+            assert order == sorted(order), page.id
+            assert not any(place.count("article") > 1 for _, place in outline.places)
+            # The ordinary text stands in the same element as the text of the test page, also in a table.
+            table = page.id == "layout-table" and html == page.html
+            for words in (first[-1], last[-1], page.control):
+                assert ("table" in outline.where(words)) == table, (page.id, words)
+
+
 def test_a_page_without_paragraph_elements_gets_none_from_the_layout():
     page = next(p for p in all_pages(NEWS) if p.id == "bare-div")
     article = re.search(r'<article class="story">(.*?)</article>', page.html, re.S)[1]

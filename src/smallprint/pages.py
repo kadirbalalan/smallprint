@@ -17,7 +17,7 @@ GROUPS = (MUST, DEBATABLE, HIDDEN)
 
 NEWS = "news"  # semantic HTML: <main>, <article>, <aside>, a list of comments
 DOCS = "docs"  # a handbook: a long menu at the side, the text in a <section> in nested divs
-SHOP = "shop"  # a product page: a short text in divs, between the basket, the reviews and twelve other products
+SHOP = "shop"  # a product page: a text with a headline of its own, between the basket, the reviews and other products
 LAYOUTS = (NEWS, DOCS, SHOP)
 
 _MARKED = re.compile(r"<!--\[-->(.*?)<!--\]-->", re.S)
@@ -54,6 +54,12 @@ class Page:
         if twin.is_file():
             return self._around(twin.read_text(encoding="utf-8"))
         return self._around(_MARKED.sub(lambda m: f"    <p>{self.phrase}</p>", self._source()))
+
+    @property
+    def line(self) -> int:
+        """The line of the page on which the awkward part begins."""
+        awkward = _MARKED.search(self._source())[1].strip()
+        return self.html[:self.html.index(awkward)].count("\n") + 1
 
     @property
     def _is_the_end(self) -> bool:

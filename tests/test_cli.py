@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -169,7 +170,9 @@ def test_mistakes_are_refused(argv):
 
 def test_a_layout_puts_the_page_into_a_full_page(capsys):
     code, out, _ = run(capsys, "--layout", "shop", "--only", "inline-not", "--", sys.executable, "-c", ECHO)
-    assert code == 0 and "1 pages inside a full page (shop)" in out
+    assert code == 0 and "1 page inside a full page (shop)" in out
     code, out, _ = run(capsys, "--layout", "shop", "--only", "inline-not", "--json", "--", sys.executable, "-c", ECHO)
     assert json.loads(out)["results"][0]["layout"] == "shop"
-    assert "Harbour Road" in run(capsys, "--layout", "shop", "--show", "inline-not")[1]
+    out = run(capsys, "--layout", "shop", "--show", "inline-not")[1]
+    line = int(re.search(r"In line (\d+) of this page\n\n", out)[1])
+    assert "deposit is <strong>not" in out.split("of this page\n\n")[1].splitlines()[line - 1]

@@ -3,9 +3,12 @@ pages.json claims.
 
     uv run --with playwright python tools/verify_in_browser.py [--channel chrome]
 
-The text is read from the layout, not from the HTML. A run of text counts only if it takes up space inside the page, can
-be told apart from its background and has not been clipped away, and two runs count as one word only if they touch on
+The text is read from the layout, not from the HTML. A run of text counts only if it takes up space inside the page,
+stands out from the colour behind it and has not been clipped away, and two runs count as one word only if they touch on
 the same line. So "N" + "ever" is one word here, and "under 12" + "9 euros" in two table cells is not one number.
+
+The check does not look at pixels: text under an opaque box, or on a picture of its own colour, would pass. No page does
+that, and one that did would need a better check first.
 
 Two answers are decisions by a person, which a browser cannot confirm: a raised footnote number is not part of the
 number before it, although the two touch, and alt text stands for its picture, although nobody sees it. Both pages are
@@ -42,6 +45,13 @@ SEEN = r"""
     return right - left > 1 && bottom - top > 1;
   };
   const transparent = (colour) => /^rgba\(.*, 0\)$/.test(colour);
+  const light = (colour) => {
+    const part = (v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    const [r, g, b] = colour.match(/[\d.]+/g).map(Number);
+    return 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b);
+  };
+  const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+  const opacity = (el) => el ? getComputedStyle(el).opacity * opacity(el.parentElement) : 1;
   const background = (el) => {
     for (; el; el = el.parentElement) {
       const c = getComputedStyle(el).backgroundColor;
@@ -56,7 +66,9 @@ SEEN = r"""
       const s = getComputedStyle(el), range = document.createRange();
       range.selectNodeContents(node);
       const boxes = [...range.getClientRects()].filter(r => clip(r, el));
-      if (!boxes.length || parseFloat(s.fontSize) < 1 || s.color === background(el) || transparent(s.color)) return;
+      if (!boxes.length || parseFloat(s.fontSize) < 2 || opacity(el) < 0.2) return;
+      const colour = s.webkitTextFillColor;
+      if (transparent(colour) || contrast(colour, background(el)) < 1.3) return;
       const first = boxes[0], last = boxes[boxes.length - 1];
       const raised = ['super', 'sub'].includes(s.verticalAlign);
       const before = runs[runs.length - 1];
@@ -77,7 +89,7 @@ PIXEL = bytes.fromhex("47494638396101000100800000000000ffffff21f90401000000002c0
 
 
 def seen(tab, html):
-    tab.set_content(html)
+    tab.set_content(html, wait_until="load")
     return re.sub(r"\s+", " ", tab.evaluate(SEEN))
 
 
@@ -87,7 +99,9 @@ def verify(tab, page):
     if match.find(page.control, text).outcome != match.KEPT:
         return ["the control sentence is not visible"]
     outcome = match.find(page.phrase, text).outcome
-    if page.id == "image-alt":  # the reader sees the picture, not the words
+    if page.id == "image-alt":  # the reader sees the picture, and the words only if it does not load
+        if not tab.evaluate("[...document.images].some(i => i.alt && i.naturalWidth)"):
+            return ["the picture has not loaded, so its alt text is on the screen"]
         return [] if outcome == match.LOST else ["the alt text is on the screen"]
     if page.id == "details":
         if outcome == match.KEPT:
@@ -116,7 +130,10 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(channel=args.channel)
         tab = browser.new_page()
-        tab.route("**/*.{jpg,webp}", lambda route: route.fulfill(body=PIXEL, content_type="image/gif"))
+        # An address, or the pictures would have none and would not load.
+        tab.route("http://smallprint.test/**", lambda route: route.fulfill(body=PIXEL, content_type="image/gif")
+                  if route.request.resource_type == "image" else route.fulfill(body="", content_type="text/html"))
+        tab.goto("http://smallprint.test/")
         pages = [page for layout in ("", *LAYOUTS) for page in all_pages(layout)]
         complaints = {f"{page.layout or 'alone'}/{page.id}": found for page in pages if (found := verify(tab, page))}
         wrong = len(complaints)

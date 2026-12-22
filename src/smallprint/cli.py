@@ -88,7 +88,8 @@ def main(argv: list[str] | None = None) -> int:
 def render(report: Report, title: str, colour: bool = False) -> str:
     layout = report.results[0].page.layout
     inside = f" inside a full page ({layout})" if layout else ""
-    lines = [f"smallprint {__version__}  {len(report.results)} pages{inside}  {title}", ""]
+    count = f"{len(report.results)} page{'' if len(report.results) == 1 else 's'}"
+    lines = [f"smallprint {__version__}  {count}{inside}  {title}", ""]
     sections = ((MUST, "A reader sees this. The output should have it."),
                 (DEBATABLE, "A reader can see this. Good tools disagree about it."),
                 (HIDDEN, "No reader sees this. It is in the output."))
@@ -137,7 +138,8 @@ def _show(page, args) -> int:
         print(f"For keeping it: {page.keep}\nAgainst: {page.drop}")
     if page.needs_css:
         print("A tool has to read the page's CSS to know this.")
-    print(f"Related: {page.related}\nLooks for: {page.phrase}\n\n{page.html}")
+    place = f"\nIn line {page.line} of this page" if page.layout else ""
+    print(f"Related: {page.related}\nLooks for: {page.phrase}{place}\n\n{page.html}")
     if args.command:
         with Command(args.command, args.timeout) as command:
             try:

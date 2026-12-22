@@ -15,18 +15,18 @@ OUT = Path(__file__).parent.parent / "src" / "smallprint" / "layouts"
 
 
 # One visible sentence from each of five places around the article. An extractor that promises the article should leave them
-# out, and compare.py counts how many it does.
+# out, and compare.py counts how many it does. The stock line and the price of the shop are not here: they belong to the page.
 FURNITURE = {
     "news": {"menu": "Births and weddings", "sidebar": "Two goats back home after a night on the golf course",
-             "related": "The last telephone box has a new job",
+             "teasers": "The last telephone box has a new job",
              "footer": "Published by the Ottermouth Newspaper Society",
              "cookies": "We and our 212 partners use cookies to show you advertising that suits you."},
     "docs": {"menu": "Working with children", "sidebar": "Stuck? Ask the people in the Tuesday chat.",
-             "related": "Did this page answer your question?",
+             "feedback": "Did this page answer your question?",
              "footer": "Built with a static site generator on 14 September 2026.",
              "cookies": "This handbook stores one cookie to remember which sections you have opened."},
-    "shop": {"menu": "Free delivery on orders over sixty euros until Sunday", "sidebar": "In stock, with you on Thursday if you order today",
-             "related": "Small hand brush, goat hair",
+    "shop": {"menu": "Presents for people who have everything", "bar": "Free delivery on orders over sixty euros until Sunday",
+             "teasers": "Small hand brush, goat hair",
              "footer": "Ottermouth Goods, Harbour Road 11, open from Tuesday to Saturday.",
              "cookies": "We use cookies so that your basket is still full when you come back."},
 }
@@ -586,6 +586,7 @@ def shop():
 <a href="/account">{icon("account")}Account</a> <a href="/wishlist">{icon("heart")}Wish list</a> <a href="/cart">{icon("cart")}Basket (0)</a>
 <nav aria-label="Shop"><ul class="mega__list">
 {mega}
+<li class="mega__item"><a class="mega__link" href="/presents">Presents for people who have everything</a></li>
 </ul></nav></header>
 <main id="maincontent" class="page-main">
 <div class="crumbs"><a href="/">Home</a> <span>/</span> <a href="/kitchen">Kitchen</a> <span>/</span> <a href="/kitchen/all">All of the kitchen</a></div>
@@ -595,6 +596,7 @@ def shop():
 <div class="thumbs">{"".join(f'<button><img src="/cdn/20-1184-{i}.webp" alt="" width="72" height="72"></button>' for i in range(1, 6))}</div>
 </div>
 <div class="product__buy">
+<div class="product__name">Beech board with a groove</div>
 <div class="price">64.00 euros</div>
 <form action="/cart/add"><label>Size <select name="size"><option>Small</option><option>Medium</option><option>Large</option></select></label>
 <label>Number <input type="number" name="n" value="1" min="1"></label> <button class="buy">{icon("cart")}Put it in the basket</button></form>
@@ -630,6 +632,7 @@ body.goods{font:16px/1.55 Arial,sans-serif}
 .shop-header__logo{font-size:26px;font-weight:700;color:#2f4a3c;text-decoration:none;flex:1}
 .crumbs{padding:10px 28px;font-size:13px}
 .product{display:grid;grid-template-columns:560px 1fr;gap:40px;padding:0 28px}
+.product__name{font-size:30px}
 .price{font-size:28px;font-weight:700}
 .buy{background:#2f4a3c;color:#ffffff;border:0;padding:12px 24px}
 .tabs{padding:20px 28px;border-bottom:1px solid #dddddd}
