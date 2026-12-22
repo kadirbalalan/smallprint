@@ -40,6 +40,8 @@ compare = [
   "markitdown==0.1.10",
   "playwright",
   "readability-lxml==0.9",
+  "resiliparse==2.1.0",
+  "selectolax==1.0.2",
   "trafilatura==2.4.0",
 ]
 
@@ -55,3 +57,4 @@ line-length = 120
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 ignore = ["B024"]
+per-file-ignores = { "tools/make_layouts.py" = ["E501"] }  # it is mostly HTML
