@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "smallprint"
+description = "Find out what your page-to-text step leaves out: lost table cells, glued prices, and hidden text that only the model reads."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Kadir Balalan" }]
+keywords = ["html", "text-extraction", "web-scraping", "rag", "llm", "testing", "prompt-injection"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Testing",
+  "Topic :: Text Processing :: Markup :: HTML",
+]
+dependencies = []
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/kadirbalalan/smallprint"
+Issues = "https://github.com/kadirbalalan/smallprint/issues"
+
+[project.scripts]
+smallprint = "smallprint.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8"]
+compare = [
+  "beautifulsoup4==4.15.0",
+  "html2text==2025.4.15",
+  "justext==5.1.1",
+  "lxml-html-clean",
+  "markdownify==1.2.4",
+  "markitdown==0.1.10",
+  "readability-lxml==0.9",
+  "trafilatura==2.4.0",
+]
+
+[tool.hatch.version]
+path = "src/smallprint/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "tools", "README.md", "LICENSE"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B024"]

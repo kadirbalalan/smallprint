@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Moving the photo archive to a new disk</title>
+</head>
+<body>
+  <article>
+    <h1>Moving the photo archive to a new disk</h1>
+    <p>Our photo archive had outgrown its disk, and the new one arrived on a Friday, which is the worst day to move anything. We copied it on the Monday instead, with two people watching and the old disk left untouched. Before you copy anything for real, let the tool tell you what it would do. This command prints the list of files and changes nothing on either disk, so you can read it in peace.</p>
+<!--[-->    <pre><code>rsync --archive --dry-run /photos /backup</code></pre><!--]-->
+    <p>Read the list to the end, even when it is long. We found a folder of duplicates that way, and a second one that nobody could explain, and we were glad not to have copied either of them.</p>
+  </article>
+</body>
+</html>
