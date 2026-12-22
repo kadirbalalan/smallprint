@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import shlex
+import signal
 import sys
 import textwrap
 
@@ -54,6 +55,8 @@ def main(argv: list[str] | None = None) -> int:
     except KeyError as error:
         parser.error(f"no such page: {error.args[0]} (see smallprint --list)")
 
+    if args.only is not None and not _split(args.only):
+        parser.error("--only: no page named")
     if args.list:
         return _list()
     if shown:
@@ -61,15 +64,21 @@ def main(argv: list[str] | None = None) -> int:
     if not args.command:
         parser.error("give the command to test, for example: smallprint -- mytool")
 
-    with Command(args.command, args.timeout) as command:
-        report = check_pages(command, pages, args.jobs)
-    if all(r.outcome == FAILED for r in report.results):
-        print(f"smallprint: the command failed on every page: {report.results[0].note}", file=sys.stderr)
-        return 2
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # so that it also ends the commands that are running
+    try:
+        with Command(args.command, args.timeout) as command:
+            report = check_pages(command, pages, args.jobs, command.stop)
+    except KeyboardInterrupt:
+        print("smallprint: stopped", file=sys.stderr)
+        return 130
+    never_worked = all(r.outcome == FAILED for r in report.results)
     if args.json:
         print(json.dumps({"smallprint": __version__, "command": args.command, **report.to_dict()}, indent=2,
                          ensure_ascii=False))
-    else:
+    if never_worked:
+        print(f"smallprint: the command failed on every page: {report.results[0].note}", file=sys.stderr)
+        return 2
+    if not args.json:
         print(render(report, _title(args.command), _use_colour()))
     return 1 if report.problems(fail_on, allow) else 0
 
@@ -79,8 +88,10 @@ def render(report: Report, title: str, colour: bool = False) -> str:
     sections = ((MUST, "A reader sees this. The output should have it."),
                 (DEBATABLE, "A reader can see this. Good tools disagree about it."),
                 (HIDDEN, "No reader sees this. It is in the output."))
-    for group, heading in sections:
-        bad = [r for r in report.of(group) if not r.good]
+    unjudged = [r for r in report.results if r.outcome in (NOT_READ, FAILED)]
+    blocks = [(heading, [r for r in report.of(group) if not r.good and r not in unjudged])
+              for group, heading in sections]
+    for heading, bad in [*blocks, ("The tool did not read these pages, so they say nothing about the HTML.", unjudged)]:
         if bad:
             lines += [heading, ""]
             for result in bad:
@@ -122,7 +133,7 @@ def _show(page, args) -> int:
         print(f"For keeping it: {page.keep}\nAgainst: {page.drop}")
     if page.needs_css:
         print("A tool has to read the page's CSS to know this.")
-    print(f"Seen in: {page.origin}\nLooks for: {page.phrase}\n\n{page.html}")
+    print(f"Related: {page.related}\nLooks for: {page.phrase}\n\n{page.html}")
     if args.command:
         with Command(args.command, args.timeout) as command:
             try:

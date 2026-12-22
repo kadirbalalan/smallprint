@@ -21,13 +21,15 @@ class Page:
     id: str
     group: str
     phrase: str   # the words to look for, as a reader reads them
-    control: str  # an ordinary sentence on the same page: if this is missing, the tool did not read the page at all
+    control: str  # an ordinary sentence before the awkward part: if it is missing, the tool did not read the page
     what: str
     why: str
-    origin: str
+    related: str        # a bug report in a real tool, or a standard, about this kind of problem
+    control_after: str = ""  # an ordinary sentence after it, needed before "kept out" means anything
     keep: str = ""
     drop: str = ""
     needs_css: bool = False
+    exact: bool = False  # every character counts
 
     @property
     def html(self) -> str:

@@ -57,14 +57,26 @@ class Report:
 
 
 def check(extract: Callable[[str], str], only: list[str] | None = None, jobs: int = 1) -> Report:
-    """Test a Python function that takes the HTML of a page and returns its text."""
+    """Test a Python function that takes the HTML of a page and returns its text. It is called from this thread unless
+    `jobs` is more than 1, so it may use a browser or a database connection."""
     return check_pages(lambda page, plain: extract(page.plain_html if plain else page.html), select(only), jobs)
 
 
-def check_pages(extract: Callable[[Page, bool], str], pages: Iterable[Page], jobs: int = 1) -> Report:
-    """`extract(page, plain)` returns the tool's text for a page, or for its plain twin."""
-    with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+def check_pages(extract: Callable[[Page, bool], str], pages: Iterable[Page], jobs: int = 1,
+                stop: Callable[[], None] = lambda: None) -> Report:
+    """`extract(page, plain)` returns the tool's text for a page, or for its plain twin. `stop` is called when the run
+    is interrupted, and has to end the calls that are still going on."""
+    if jobs <= 1:
+        return Report(tuple(_check_one(extract, page) for page in pages))
+    pool = ThreadPoolExecutor(max_workers=jobs)
+    try:
         return Report(tuple(pool.map(lambda page: _check_one(extract, page), pages)))
+    except BaseException:
+        pool.shutdown(wait=False, cancel_futures=True)
+        stop()
+        raise
+    finally:
+        pool.shutdown()
 
 
 def _check_one(extract: Callable[[Page, bool], str], page: Page) -> Result:
@@ -75,12 +87,13 @@ def _check_one(extract: Callable[[Page, bool], str], page: Page) -> Result:
                       else str(error))
     if not output.strip():
         return Result(page, NOT_READ, note="the output is empty")
-    found = match.find(page.phrase, output)
+    found = match.find(page.phrase, output, page.exact)
 
     if page.group == HIDDEN:
-        # "changed" is not enough to call it a leak: the visible text may simply say something similar.
-        if found.outcome not in (match.LOST, match.CHANGED):
+        if found.outcome != match.LOST:
             return Result(page, LEAKED, found.said)
+        if _missing(page.control_after, output):
+            return Result(page, NOT_READ, note="the output stops before the end of the page")
         return _unless_unread(page, output, Result(page, KEPT_OUT))
     if found.outcome == match.KEPT:
         return Result(page, match.KEPT)
@@ -96,15 +109,19 @@ def _text(output: object) -> str:
 
 
 def _unless_unread(page: Page, output: str, result: Result) -> Result:
-    if match.find(page.control, output).outcome in (match.LOST, match.CHANGED):
+    if _missing(page.control, output):
         return Result(page, NOT_READ, note="the ordinary text of the page is missing as well")
     return result
+
+
+def _missing(sentence: str, output: str) -> bool:
+    return match.find(sentence, output).outcome in (match.LOST, match.CHANGED)
 
 
 def _blame(extract: Callable[[Page, bool], str], page: Page) -> str:
     """Give the tool the same words in a plain paragraph, to see whether the awkward HTML is the reason."""
     try:
-        plain = match.find(page.phrase, _text(extract(page, True))).outcome
+        plain = match.find(page.phrase, _text(extract(page, True)), page.exact).outcome
     except Exception:
         return "the plain version of the page could not be read, so the cause is open"
     if plain == match.KEPT:

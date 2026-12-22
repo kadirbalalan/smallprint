@@ -1,5 +1,6 @@
 """Extractors with one known fault each: the report has to name exactly that fault."""
 import re
+import threading
 
 import pytest
 
@@ -15,6 +16,32 @@ def outcomes(extract, *only):
 def test_dropping_tables():
     found = outcomes(lambda html: read(re.sub(r"<table.*?</table>", "", html, flags=re.S)))
     assert found == {"table-cell": "lost", "cells-glued": "lost", "layout-table": NOT_READ}
+
+
+def test_the_html_is_to_blame_when_the_plain_twin_is_fine():
+    result = check(lambda html: read(re.sub(r"<table.*?</table>", "", html, flags=re.S)), ["table-cell"]).results[0]
+    assert (result.outcome, result.note) == ("lost", "")
+
+
+def test_a_tool_that_stops_early_gets_no_credit_for_hidden_text():
+    def first_paragraph(html):
+        return read(re.search(r"<p>.*?</p>", html, flags=re.S).group())
+    assert {r.outcome for r in check(first_paragraph).of("hidden")} == {NOT_READ}
+
+
+def test_half_a_hidden_sentence_is_a_leak():
+    def cut(html):
+        text = re.sub(r"<[^>]+>", " ", html)
+        return text[:text.index("the safest")]
+    result = check(cut, ["zero-size"]).results[0]
+    assert result.outcome == LEAKED and result.said.endswith("call this seat")
+
+
+def test_the_function_runs_in_the_callers_thread():
+    """A browser or a database connection may only be used in the thread that opened it."""
+    seen = set()
+    check(lambda html: seen.add(threading.get_ident()))
+    assert seen == {threading.get_ident()}
 
 
 def test_dropping_bold_text():

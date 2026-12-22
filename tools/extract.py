@@ -1,6 +1,6 @@
 """Read HTML on stdin, write the text one library makes of it. Used by compare.py.
 
-    python tools/extract.py markdownify < page.html
+    python tools/extract.py markdownify_default < page.html
 """
 import sys
 
@@ -13,6 +13,11 @@ def trafilatura_default(html):
 def trafilatura_recall(html):
     import trafilatura
     return trafilatura.extract(html, favor_recall=True, include_images=True, include_formatting=True)
+
+
+def trafilatura_markdown(html):
+    import trafilatura
+    return trafilatura.extract(html, output_format="markdown")
 
 
 def readability_get_text(html):

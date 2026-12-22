@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -22,14 +23,22 @@ class Command(AbstractContextManager):
     def __init__(self, argv: Sequence[str], timeout: float = 60):
         if not argv:
             raise ValueError("no command")
-        # One argument with a space in it is a shell line, so pipes work: smallprint 'mytool - | tidy-up'
-        self.shell = len(argv) == 1 and any(c.isspace() for c in argv[0])
+        # One argument with a space in it is a shell line, so pipes work: smallprint 'mytool | tidy-up'
+        self.shell = len(argv) == 1 and any(c.isspace() for c in argv[0]) and shutil.which(argv[0]) is None
         self.argv = list(argv)
         self.timeout = timeout
         self.wants_url = any("{url}" in a for a in argv)
         self.wants_file = any("{file}" in a for a in argv)
         self._server: ThreadingHTTPServer | None = None
         self._folder: tempfile.TemporaryDirectory | None = None
+        self._running: set[subprocess.Popen] = set()
+        self._stopped = False
+
+    def stop(self) -> None:
+        """End every command that is still running, and start no more."""
+        self._stopped = True
+        for process in list(self._running):
+            _kill(process)
 
     def __enter__(self) -> Command:
         if self.wants_file:
@@ -39,6 +48,7 @@ class Command(AbstractContextManager):
         return self
 
     def __exit__(self, *_: object) -> None:
+        self.stop()
         if self._server:
             self._server.shutdown()
             self._server.server_close()
@@ -65,28 +75,45 @@ class Command(AbstractContextManager):
         return arg
 
     def _run(self, argv: list[str], stdin: str) -> str:
+        if self._stopped:
+            raise ExtractorError("stopped")
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
-        posix = os.name == "posix"
         try:
             # Its own process group, so that a timeout also ends what a shell line has started.
             process = subprocess.Popen(argv[0] if self.shell else argv, shell=self.shell, env=env,
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                       start_new_session=posix)
+                                       start_new_session=os.name == "posix")
         except OSError as error:
             raise ExtractorError(f"could not start {argv[0]}: {error.strerror or error}") from None
+        self._running.add(process)
         try:
             out, err = process.communicate(stdin.encode("utf-8"), timeout=self.timeout)
         except subprocess.TimeoutExpired:
-            if posix:
-                os.killpg(process.pid, signal.SIGKILL)
-            else:
-                process.kill()
-            process.communicate()
+            _kill(process)
             raise ExtractorError(f"no answer after {self.timeout:g} seconds") from None
+        finally:
+            self._running.discard(process)
         if process.returncode:
             lines = err.decode("utf-8", "replace").strip().splitlines()
             raise ExtractorError(f"exit code {process.returncode}" + (f": {lines[-1][:200]}" if lines else ""))
+        if b"\0" in out:
+            raise ExtractorError("the output is not UTF-8 text")
         return out.decode("utf-8", "replace")
+
+
+def _kill(process: subprocess.Popen) -> None:
+    """End a command and everything it has started, without waiting for a child that has moved to a group of its own."""
+    try:
+        if os.name == "posix":
+            os.killpg(process.pid, signal.SIGKILL)
+        else:
+            process.kill()
+    except (ProcessLookupError, PermissionError):
+        pass  # it has just ended by itself
+    try:
+        process.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def _serve() -> ThreadingHTTPServer:

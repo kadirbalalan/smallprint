@@ -6,7 +6,10 @@ the middle of a word, reworded, or carrying invisible characters, and each of th
 """
 from __future__ import annotations
 
+import html
+import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
@@ -19,7 +22,8 @@ LOST = "lost"
 
 _INVISIBLE_CHARS = re.compile("[\u00ad\u200b\u200c\u200d\u2060\ufeff]")
 _SUPERSCRIPT = {ord(c): " " + d for c, d in zip("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789", strict=True)}
-_WORD = re.compile(r"\w+")
+# A point, comma or hyphen between two digits makes one number of them: "12,9" is not "12" and "9".
+_WORD = re.compile(r"\d+(?:[.,-]\d+)+(?!\w)|\w+")
 # Tags that sit inside a word or a line. Every other tag separates what is before it from what is after it.
 _INLINE = "a|abbr|b|bdi|bdo|big|cite|code|del|dfn|em|font|i|ins|kbd|mark|q|s|samp|small|span|strong|strike|tt|u|var|wbr"
 
@@ -33,15 +37,37 @@ class Match:
     said: str = ""  # what the output says in that place, when it is not simply kept or lost
 
 
-def strip_markup(text: str) -> str:
-    """Take Markdown and leftover HTML off, keeping words apart that the markup keeps apart."""
+def plain(text: str) -> str:
+    """The words of an output without JSON, Markdown or leftover HTML. What the markup keeps apart stays apart."""
+    text = _json_strings(text)
     text = re.sub(rf"</?(?:{_INLINE})(?:\s[^<>]*)?/?>", "", text, flags=re.I)
     text = re.sub(r"</?[a-zA-Z][^<>]*>", " ", text)
     text = re.sub(r"\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+\"[^\"]*\")?\)", "]", text)  # [text](url "title") -> [text]
+    text = re.sub(r"\[([^\[\]]*)\]\{[^{}]*\}", r"\1", text)                             # [text]{.class} -> text
     text = re.sub(r"\\([^\w\s])", r"\1", text)                                       # \- -> -
     text = re.sub(r"[*`]+|~~", "", text)
     text = re.sub(r"(?<!\w)_+|_+(?!\w)", "", text)
-    return text.translate(_SUPERSCRIPT)
+    return unicodedata.normalize("NFKC", html.unescape(text).translate(_SUPERSCRIPT))
+
+
+def _json_strings(text: str) -> str:
+    """If the output is JSON, the text is in its strings. Otherwise return the output as it is."""
+    if text.lstrip()[:1] not in ("{", "["):
+        return text
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text
+    found: list[str] = []
+
+    def collect(value: object) -> None:
+        if isinstance(value, str):
+            found.append(value)
+        elif isinstance(value, (list, dict)):
+            for item in value.values() if isinstance(value, dict) else value:
+                collect(item)
+    collect(data)
+    return "\n".join(found)
 
 
 def _words(text: str) -> list[tuple[str, int, int]]:
@@ -53,9 +79,10 @@ def _find_words(needle: list[str], hay: list[str]) -> bool:
     return any(hay[i:i + n] == needle for i in range(len(hay) - n + 1))
 
 
-def find(phrase: str, output: str) -> Match:
-    """Look for `phrase`, as a reader would read it, in the tool's `output`."""
-    raw = strip_markup(output)
+def find(phrase: str, output: str, exact: bool = False) -> Match:
+    """Look for `phrase`, as a reader would read it, in the tool's `output`. With `exact`, every character counts, as in
+    a command that somebody will copy."""
+    raw = plain(output)
     clean = _INVISIBLE_CHARS.sub("", raw)
     want = [w for w, _, _ in _words(phrase)]
     if not want:
@@ -65,6 +92,8 @@ def find(phrase: str, output: str) -> Match:
 
     if _find_words(want, have):
         if _find_words(want, [w for w, _, _ in _words(_INVISIBLE_CHARS.sub(" ", raw))]):
+            if exact and phrase not in _squeeze(raw):
+                return _find_similar(want, have, spans, clean)
             return Match(KEPT)
         return Match(INVISIBLE)
 
@@ -76,6 +105,8 @@ def find(phrase: str, output: str) -> Match:
 
 def _find_joined(want: list[str], spans: list[tuple[str, int, int]], text: str) -> Match | None:
     """The same letters in the same order, with the word boundaries in other places."""
+    spans = [(_letters(w), start, end) for w, start, end in spans]
+    want = [_letters(w) for w in want]
     letters = "".join(w for w, _, _ in spans)
     needle = "".join(want)
     starts, pos = {}, 0  # offset in `letters` -> index of the word that starts there
@@ -98,7 +129,9 @@ def _find_joined(want: list[str], spans: list[tuple[str, int, int]], text: str) 
     last = starts[max(o for o in offsets if o < stop)]
     said = _squeeze(text[spans[first][1]:spans[last][2]])
     # A missing boundary is the worse fault: it makes a word or a number that is not on the page.
-    return Match(GLUED if wanted - actual else SPLIT, said)
+    if wanted - actual:
+        return Match(GLUED, said)
+    return Match(SPLIT if actual - wanted else CHANGED, said)  # same words, other digits: 3.5 and 35
 
 
 def _find_similar(want: list[str], have: list[str], spans: list[tuple[str, int, int]], text: str) -> Match:
@@ -118,6 +151,10 @@ def _find_similar(want: list[str], have: list[str], spans: list[tuple[str, int, 
     if where and best >= _CHANGED_SHARE:
         return Match(CHANGED, _squeeze(text[spans[where[0]][1]:spans[where[1]][2]]))
     return Match(LOST)
+
+
+def _letters(word: str) -> str:
+    return re.sub(r"[.,-]", "", word)
 
 
 def _squeeze(text: str) -> str:

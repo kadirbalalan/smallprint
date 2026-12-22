@@ -5,6 +5,10 @@
 The text is read from the layout, not from the HTML. A run of text counts only if it takes up space inside the page, can
 be told apart from its background and has not been clipped away, and two runs count as one word only if they touch on
 the same line. So "N" + "ever" is one word here, and "under 12" + "9 euros" in two table cells is not one number.
+
+Two answers are decisions by a person, which a browser cannot confirm: a raised footnote number is not part of the
+number before it, although the two touch, and alt text stands for its picture, although nobody sees it. Both pages are
+debatable.
 """
 import argparse
 import json
@@ -19,18 +23,27 @@ from smallprint.pages import HIDDEN, all_pages
 SEEN = r"""
 () => {
   const runs = [];
-  const clipped = (el) => {
+  // What is left of a box after every ancestor that cuts off its content has done so.
+  const clip = (box, el) => {
+    let {left, top, right, bottom} = box;
     for (; el; el = el.parentElement || (el.getRootNode() instanceof ShadowRoot ? el.getRootNode().host : null)) {
       const s = getComputedStyle(el), b = el.getBoundingClientRect();
-      if (s.clipPath !== 'none') return true;
-      if (s.overflow !== 'visible' && b.width <= 1 && b.height <= 1) return true;
+      if (s.clipPath !== 'none') return null;
+      if (s.overflow !== 'visible') {
+        [left, top] = [Math.max(left, b.left), Math.max(top, b.top)];
+        [right, bottom] = [Math.min(right, b.right), Math.min(bottom, b.bottom)];
+      }
     }
-    return false;
+    // Beyond the left or the top edge nobody can scroll. Beyond the right edge nobody does.
+    [left, top] = [Math.max(left, 0), Math.max(top, -scrollY)];
+    right = Math.min(right, document.documentElement.clientWidth);
+    return right - left > 1 && bottom - top > 1;
   };
+  const transparent = (colour) => /^rgba\(.*, 0\)$/.test(colour);
   const background = (el) => {
     for (; el; el = el.parentElement) {
       const c = getComputedStyle(el).backgroundColor;
-      if (c !== 'rgba(0, 0, 0, 0)') return c;
+      if (!transparent(c)) return c;
     }
     return 'rgb(255, 255, 255)';
   };
@@ -40,10 +53,9 @@ SEEN = r"""
       if (!node.data.trim() || !el.checkVisibility({opacityProperty: true, visibilityProperty: true})) return;
       const s = getComputedStyle(el), range = document.createRange();
       range.selectNodeContents(node);
-      const boxes = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
-      if (!boxes.length || parseFloat(s.fontSize) < 1 || s.color === background(el) || clipped(el)) return;
+      const boxes = [...range.getClientRects()].filter(r => clip(r, el));
+      if (!boxes.length || parseFloat(s.fontSize) < 1 || s.color === background(el) || transparent(s.color)) return;
       const first = boxes[0], last = boxes[boxes.length - 1];
-      if (last.right <= 0 || last.bottom + scrollY <= 0) return;
       const raised = ['super', 'sub'].includes(s.verticalAlign);
       const before = runs[runs.length - 1];
       const touches = before && !raised && !before.raised && Math.abs(first.left - before.right) < 2

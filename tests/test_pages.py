@@ -57,7 +57,9 @@ def test_a_perfect_score_is_possible():
 @by_id
 def test_page_is_complete(page):
     assert page.group in GROUPS
-    assert page.what and page.why and page.origin.startswith("https://")
+    assert page.what and page.why and page.related.startswith("https://")
+    assert (page.phrase + page.control + page.control_after).isascii()  # or folding accents would look like a loss
+    assert bool(page.control_after) == (page.group == HIDDEN)
     assert bool(page.keep and page.drop) == (page.group == DEBATABLE)
     assert "<!--[" not in page.html and "]-->" not in page.html
 
@@ -67,9 +69,25 @@ def test_the_phrase_is_on_the_page_once_and_nowhere_else(page):
     """Take the awkward part out: no trace of the phrase may be left, or a tool could lose it unnoticed."""
     without = re.sub(r"<!--\[-->.*?<!--\]-->", " ", page._source(), flags=re.S)
     assert without != page._source()
-    assert match.find(page.phrase, read(without)).outcome in (match.LOST, *([match.CHANGED] if page.group == HIDDEN
-                                                                             else []))
+    assert match.find(page.phrase, read(without)).outcome == match.LOST
     assert match.find(page.control, read(without)).outcome == match.KEPT
+
+
+@by_id
+def test_the_phrase_is_in_the_awkward_part(page):
+    """Also when it is hidden, in a comment or in an attribute. Otherwise every tool would "keep it out"."""
+    awkward = "".join(re.findall(r"<!--\[-->(.*?)<!--\]-->", page._source(), flags=re.S))
+    awkward = awkward.replace("&shy;", "").replace("<!--", "").replace('alt="', ">").replace("</td><td>", " ")
+    awkward = re.sub(r"</?(?:strong|span|a)\b[^>]*>|<sup>.*?</sup>", "", awkward)
+    words = " ".join(re.sub(r"<[^>]*>", " ", awkward).split())
+    assert page.phrase in words, words
+
+
+@by_id
+def test_the_second_control_comes_after_the_awkward_part(page):
+    if page.control_after:
+        before, after = page._source().split("<!--]-->")
+        assert page.control_after in after and page.control in before
 
 
 @by_id
