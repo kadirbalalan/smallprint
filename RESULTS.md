@@ -1,4 +1,4 @@
-# What 18 setups do with the pages
+# What 19 setups do with the pages
 
 Written by `tools/compare.py` on 2026-12-22, Python 3.12.11, Node v22.23.1.
 
@@ -24,6 +24,7 @@ This is not a ranking. A converter that keeps everything and an extractor that l
 | trafilatura 2.4.0 | `extract(html, favor_recall, images, formatting)` | custom-element | figcaption, aside, article-footer | 5 of 11: display-none, template, comment, closed-dialog, noscript |
 | turndown 7.2.5 | `turndown(html)` | nothing | footnote-price (glued), soft-hyphen (invisible), shadow-template | 2 of 11: template, comment |
 | turndown 7.2.5 | `turndown(html)` with the GFM plugin | nothing | footnote-price (glued), soft-hyphen (invisible), shadow-template | 2 of 11: template, comment |
+| Chromium 159.0.8154.113 | `document.body.innerText` | drop-cap (split) | details, footnote-price (glued), image-alt, soft-hyphen (invisible), shadow-template | 7 of 11: hidden-attribute, display-none, css-class, template, comment, closed-dialog, noscript |
 
 ## What the output says
 
@@ -33,7 +34,7 @@ Only where the words are still there in another shape.
 |---|---|---|---|
 | cells-glued | Children under 12 9 euros | eurosChildren under 129 eurosSeason | beautifulsoup4 `soup.get_text()`<br>html-to-text `convert(html)`<br>@mozilla/readability `parse().textContent`<br>readability-lxml `summary()`, then lxml `text_content()` |
 | definition-list | Notice period three months to the end of a quarter | Notice periodthree months to the end of a quarter | beautifulsoup4 `soup.get_text()`<br>html-to-text `convert(html)`<br>@mozilla/readability `parse().textContent`<br>readability-lxml `summary()`, then lxml `text_content()` |
-| drop-cap | Never mix this descaler with bleach. | N ever mix this descaler with bleach | beautifulsoup4 `soup.get_text(" ", strip=True)` |
-| footnote-price | The plan costs 199 | The plan costs 1991 | beautifulsoup4 `soup.get_text()`<br>html2text `html2text(html)`<br>html-to-text `convert(html)`<br>html-to-text `convert(html, …)`, `table` as `dataTable`, `dt` and `dd` as `block`<br>justext `justext(html, stoplist)`, good paragraphs<br>markdownify `markdownify(html)`<br>markitdown `MarkItDown().convert_stream(…)`<br>@mozilla/readability `parse().textContent`<br>@mozilla/readability `parse().content`, then turndown<br>readability-lxml `summary()`, then lxml `text_content()`<br>readability-lxml `summary()`, then markdownify<br>trafilatura `extract(html)`<br>turndown `turndown(html)`<br>turndown `turndown(html)` with the GFM plugin |
+| drop-cap | Never mix this descaler with bleach. | N ever mix this descaler with bleach | beautifulsoup4 `soup.get_text(" ", strip=True)`<br>Chromium `document.body.innerText` |
+| footnote-price | The plan costs 199 | The plan costs 1991 | beautifulsoup4 `soup.get_text()`<br>html2text `html2text(html)`<br>html-to-text `convert(html)`<br>html-to-text `convert(html, …)`, `table` as `dataTable`, `dt` and `dd` as `block`<br>justext `justext(html, stoplist)`, good paragraphs<br>markdownify `markdownify(html)`<br>markitdown `MarkItDown().convert_stream(…)`<br>@mozilla/readability `parse().textContent`<br>@mozilla/readability `parse().content`, then turndown<br>readability-lxml `summary()`, then lxml `text_content()`<br>readability-lxml `summary()`, then markdownify<br>trafilatura `extract(html)`<br>turndown `turndown(html)`<br>turndown `turndown(html)` with the GFM plugin<br>Chromium `document.body.innerText` |
 | line-break | open every day closed on public holidays | Octoberopen every dayclosed on public holidayslast | beautifulsoup4 `soup.get_text()`<br>@mozilla/readability `parse().textContent`<br>readability-lxml `summary()`, then lxml `text_content()` |
 | table-cell | 45 euros for each day late | euros45 euros for each day late | beautifulsoup4 `soup.get_text()`<br>html-to-text `convert(html)`<br>@mozilla/readability `parse().textContent`<br>readability-lxml `summary()`, then lxml `text_content()` |

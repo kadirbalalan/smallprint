@@ -38,6 +38,7 @@ compare = [
   "lxml-html-clean",
   "markdownify==1.2.4",
   "markitdown==0.1.10",
+  "playwright",
   "readability-lxml==0.9",
   "trafilatura==2.4.0",
 ]

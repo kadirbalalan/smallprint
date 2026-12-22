@@ -1,6 +1,6 @@
 """Run well-known tools over the pages and write RESULTS.md. No ranking: the tools promise different things.
 
-    uv sync --group compare && (cd tools && npm ci) && uv run --group compare python tools/compare.py
+    (cd tools && npm ci) && uv run --group compare python tools/compare.py --channel chrome
 """
 import argparse
 import datetime
@@ -11,6 +11,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 import extract
+from playwright.sync_api import sync_playwright
 
 from smallprint import check
 from smallprint.check import check_pages
@@ -60,6 +61,21 @@ def run(name, package):
         return check_pages(command, all_pages(), jobs=6)
 
 
+def run_browser(channel):
+    """The text a browser itself gives for the page. No package, but the first thing people reach for."""
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel=channel)
+        tab = browser.new_page()
+
+        def inner_text(html):
+            tab.set_content(html)
+            return tab.inner_text("body")
+        report = check(inner_text)
+        name = f"Chromium {browser.version}"
+        browser.close()
+    return name, report
+
+
 def names(results):
     return ", ".join(f"{r.page.id}" + ("" if r.outcome in ("lost", "leaked") else f" ({r.outcome})")
                      for r in results if not r.good) or "nothing"
@@ -77,20 +93,20 @@ def markdown(rows):
         "different tools, and a converter never promised to leave hidden text out. Setups with options use documented "
         "ones that helped here. If there is a better way to call a tool, please open an issue.", "",
         f"| {' | '.join(head)} |", "|---|---|---|---|---|"]
-    for (_, package, call), report in rows:
+    for package, call, report in rows:
         hidden = report.of(HIDDEN)
         kept_out = [r.page.id for r in hidden if r.good]
-        out.append(f"| {package} {package_version(package)} | {call} | {names(report.of(MUST))} "
+        out.append(f"| {package} | {call} | {names(report.of(MUST))} "
                    f"| {names(report.of(DEBATABLE))} "
                    f"| {len(kept_out)} of {len(hidden)}: {', '.join(kept_out) or '-'} |")
     out += ["", "## What the output says", "",
             "Only where the words are still there in another shape.", "",
             "| Page | On the page | In the output | Setups |", "|---|---|---|---|"]
     said = {}
-    for (_, package, call), report in rows:
+    for package, call, report in rows:
         for r in report.results:
             if r.said and r.page.group != HIDDEN:
-                said.setdefault((r.page.id, r.page.phrase, r.said), []).append(f"{package} {call}")
+                said.setdefault((r.page.id, r.page.phrase, r.said), []).append(f"{package.rsplit(' ', 1)[0]} {call}")
     for (page, phrase, text), setups in sorted(said.items()):
         out.append(f"| {page} | {phrase} | {text} | {'<br>'.join(setups)} |")
     return "\n".join(out) + "\n"
@@ -99,8 +115,11 @@ def markdown(rows):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=HERE.parent / "RESULTS.md")
+    parser.add_argument("--channel", help="use an installed browser, for example chrome")
     args = parser.parse_args()
-    rows = [(setup, run(setup[0], setup[1])) for setup in SETUPS]
+    rows = [(f"{package} {package_version(package)}", call, run(name, package)) for name, package, call in SETUPS]
+    name, report = run_browser(args.channel)
+    rows.append((name, "`document.body.innerText`", report))
     args.out.write_text(markdown(rows), encoding="utf-8")
     print(f"wrote {args.out}")
 
