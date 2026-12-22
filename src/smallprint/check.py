@@ -56,10 +56,11 @@ class Report:
                             for r in self.results]}
 
 
-def check(extract: Callable[[str], str], only: list[str] | None = None, jobs: int = 1) -> Report:
+def check(extract: Callable[[str], str], only: list[str] | None = None, jobs: int = 1, layout: str = "") -> Report:
     """Test a Python function that takes the HTML of a page and returns its text. It is called from this thread unless
-    `jobs` is more than 1, so it may use a browser or a database connection."""
-    return check_pages(lambda page, plain: extract(page.plain_html if plain else page.html), select(only), jobs)
+    `jobs` is more than 1, so it may use a browser or a database connection. `layout` puts every page into the middle of
+    a full page: "news", "docs" or "shop"."""
+    return check_pages(lambda page, plain: extract(page.plain_html if plain else page.html), select(only, layout), jobs)
 
 
 def check_pages(extract: Callable[[Page, bool], str], pages: Iterable[Page], jobs: int = 1,

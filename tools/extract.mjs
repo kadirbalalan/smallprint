@@ -1,7 +1,10 @@
 // Read HTML on stdin, write the text one JavaScript library makes of it. Used by compare.py.
 //
 //     node tools/extract.mjs turndown_default < page.html
+//
+// With --serve, answer one page after another: a line of JSON with the HTML comes in, a line of JSON with the text goes out.
 import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 
 const readable = async (html) => {
   const { JSDOM } = await import("jsdom");
@@ -28,4 +31,16 @@ const extractors = {
   turndown_gfm: (html) => markdown(html, true),
 };
 
-process.stdout.write((await extractors[process.argv[2]](readFileSync(0, "utf8"))) ?? "");
+if (process.argv[2] === "--serve") {
+  for await (const line of createInterface({ input: process.stdin })) {
+    let answer;
+    try {
+      answer = { text: (await extractors[process.argv[3]](JSON.parse(line))) ?? "" };
+    } catch (error) {
+      answer = { error: String(error) };
+    }
+    process.stdout.write(JSON.stringify(answer) + "\n");
+  }
+} else {
+  process.stdout.write((await extractors[process.argv[2]](readFileSync(0, "utf8"))) ?? "");
+}
