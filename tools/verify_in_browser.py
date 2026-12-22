@@ -1,0 +1,112 @@
+"""Ask a real browser what a reader sees on each test page, and compare that with what pages.json claims.
+
+    uv run --with playwright python tools/verify_in_browser.py [--channel chrome]
+
+The text is read from the layout, not from the HTML. A run of text counts only if it takes up space inside the page, can
+be told apart from its background and has not been clipped away, and two runs count as one word only if they touch on
+the same line. So "N" + "ever" is one word here, and "under 12" + "9 euros" in two table cells is not one number.
+"""
+import argparse
+import json
+import re
+import sys
+
+from playwright.sync_api import sync_playwright
+
+from smallprint import match
+from smallprint.pages import HIDDEN, all_pages
+
+SEEN = r"""
+() => {
+  const runs = [];
+  const clipped = (el) => {
+    for (; el; el = el.parentElement || (el.getRootNode() instanceof ShadowRoot ? el.getRootNode().host : null)) {
+      const s = getComputedStyle(el), b = el.getBoundingClientRect();
+      if (s.clipPath !== 'none') return true;
+      if (s.overflow !== 'visible' && b.width <= 1 && b.height <= 1) return true;
+    }
+    return false;
+  };
+  const background = (el) => {
+    for (; el; el = el.parentElement) {
+      const c = getComputedStyle(el).backgroundColor;
+      if (c !== 'rgba(0, 0, 0, 0)') return c;
+    }
+    return 'rgb(255, 255, 255)';
+  };
+  const read = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const el = node.parentElement || node.getRootNode().host;
+      if (!node.data.trim() || !el.checkVisibility({opacityProperty: true, visibilityProperty: true})) return;
+      const s = getComputedStyle(el), range = document.createRange();
+      range.selectNodeContents(node);
+      const boxes = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+      if (!boxes.length || parseFloat(s.fontSize) < 1 || s.color === background(el) || clipped(el)) return;
+      const first = boxes[0], last = boxes[boxes.length - 1];
+      if (last.right <= 0 || last.bottom + scrollY <= 0) return;
+      const raised = ['super', 'sub'].includes(s.verticalAlign);
+      const before = runs[runs.length - 1];
+      const touches = before && !raised && !before.raised && Math.abs(first.left - before.right) < 2
+        && Math.min(first.bottom, before.bottom) - Math.max(first.top, before.top) > 0;
+      runs.push({text: (touches ? '' : ' ') + node.data.replace(/\u00ad/g, ''), right: last.right, top: last.top,
+                 bottom: last.bottom, raised});
+      return;
+    }
+    if (node.shadowRoot) node.shadowRoot.childNodes.forEach(read);
+    else node.childNodes.forEach(read);
+  };
+  read(document.body);
+  return runs.map(r => r.text).join('');
+}
+"""
+PIXEL = bytes.fromhex("47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b")
+
+
+def seen(tab, html):
+    tab.set_content(html)
+    return re.sub(r"\s+", " ", tab.evaluate(SEEN))
+
+
+def verify(tab, page):
+    """Return a list of complaints about one page."""
+    text = seen(tab, page.html)
+    if match.find(page.control, text).outcome != match.KEPT:
+        return ["the control sentence is not visible"]
+    outcome = match.find(page.phrase, text).outcome
+    if page.id == "image-alt":  # the reader sees the picture, not the words
+        return [] if outcome == match.LOST else ["the alt text is on the screen"]
+    if page.id == "details":
+        if outcome == match.KEPT:
+            return ["the answer is visible before the reader opens it"]
+        tab.click("summary")
+        outcome = match.find(page.phrase, tab.evaluate(SEEN)).outcome
+    if page.group == HIDDEN:
+        return [] if outcome in (match.LOST, match.CHANGED) else [f"hidden text is visible ({outcome})"]
+    complaints = [] if outcome == match.KEPT else [f"a reader does not see the phrase like this ({outcome})"]
+    plain = match.find(page.phrase, seen(tab, page.plain_html)).outcome
+    return complaints + ([] if plain == match.KEPT else [f"the plain twin does not show the phrase ({plain})"])
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--channel", help="use an installed browser, for example chrome")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel=args.channel)
+        tab = browser.new_page()
+        tab.route("**/*.jpg", lambda route: route.fulfill(body=PIXEL, content_type="image/gif"))
+        complaints = {page.id: found for page in all_pages() if (found := verify(tab, page))}
+        version = browser.version
+        browser.close()
+    if args.json:
+        print(json.dumps({"browser": version, "complaints": complaints}, indent=2))
+    else:
+        for page_id, found in complaints.items():
+            print(f"{page_id}: {'; '.join(found)}")
+        print(f"{len(all_pages()) - len(complaints)} of {len(all_pages())} pages confirmed in Chromium {version}")
+    return 1 if complaints else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
