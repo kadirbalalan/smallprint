@@ -165,3 +165,11 @@ def test_mistakes_are_refused(argv):
     with pytest.raises(SystemExit) as stop:
         main(argv)
     assert stop.value.code == 2
+
+
+def test_a_layout_puts_the_page_into_a_full_page(capsys):
+    code, out, _ = run(capsys, "--layout", "shop", "--only", "inline-not", "--", sys.executable, "-c", ECHO)
+    assert code == 0 and "1 pages inside a full page (shop)" in out
+    code, out, _ = run(capsys, "--layout", "shop", "--only", "inline-not", "--json", "--", sys.executable, "-c", ECHO)
+    assert json.loads(out)["results"][0]["layout"] == "shop"
+    assert "Harbour Road" in run(capsys, "--layout", "shop", "--show", "inline-not")[1]

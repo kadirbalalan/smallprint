@@ -1,4 +1,5 @@
-"""Ask a real browser what a reader sees on each test page, and compare that with what pages.json claims.
+"""Ask a real browser what a reader sees on each test page, alone and inside each full page, and compare that with what
+pages.json claims.
 
     uv run --with playwright python tools/verify_in_browser.py [--channel chrome]
 
@@ -15,10 +16,11 @@ import json
 import re
 import sys
 
+from make_layouts import FURNITURE
 from playwright.sync_api import sync_playwright
 
 from smallprint import match
-from smallprint.pages import HIDDEN, all_pages
+from smallprint.pages import HIDDEN, LAYOUTS, all_pages
 
 SEEN = r"""
 () => {
@@ -90,13 +92,20 @@ def verify(tab, page):
     if page.id == "details":
         if outcome == match.KEPT:
             return ["the answer is visible before the reader opens it"]
-        tab.click("summary")
+        tab.locator("summary").click()
         outcome = match.find(page.phrase, tab.evaluate(SEEN)).outcome
     if page.group == HIDDEN:
         return [] if outcome in (match.LOST, match.CHANGED) else [f"hidden text is visible ({outcome})"]
     complaints = [] if outcome == match.KEPT else [f"a reader does not see the phrase like this ({outcome})"]
     plain = match.find(page.phrase, seen(tab, page.plain_html)).outcome
     return complaints + ([] if plain == match.KEPT else [f"the plain twin does not show the phrase ({plain})"])
+
+
+def verify_layout(tab, layout):
+    """The parts around the article have to be visible, or leaving them out would be no achievement."""
+    text = seen(tab, all_pages(layout)[0].html)
+    return [f"the {place} is not visible" for place, sentence in FURNITURE[layout].items()
+            if match.find(sentence, text).outcome != match.KEPT]
 
 
 def main():
@@ -107,16 +116,20 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(channel=args.channel)
         tab = browser.new_page()
-        tab.route("**/*.jpg", lambda route: route.fulfill(body=PIXEL, content_type="image/gif"))
-        complaints = {page.id: found for page in all_pages() if (found := verify(tab, page))}
+        tab.route("**/*.{jpg,webp}", lambda route: route.fulfill(body=PIXEL, content_type="image/gif"))
+        pages = [page for layout in ("", *LAYOUTS) for page in all_pages(layout)]
+        complaints = {f"{page.layout or 'alone'}/{page.id}": found for page in pages if (found := verify(tab, page))}
+        wrong = len(complaints)
+        complaints |= {layout: found for layout in LAYOUTS if (found := verify_layout(tab, layout))}
         version = browser.version
         browser.close()
     if args.json:
         print(json.dumps({"browser": version, "complaints": complaints}, indent=2))
     else:
-        for page_id, found in complaints.items():
-            print(f"{page_id}: {'; '.join(found)}")
-        print(f"{len(all_pages()) - len(complaints)} of {len(all_pages())} pages confirmed in Chromium {version}")
+        for name, found in complaints.items():
+            print(f"{name}: {'; '.join(found)}")
+        print(f"{len(pages) - wrong} of {len(pages)} pages confirmed in Chromium {version}: "
+              f"{len(all_pages())} cases, each alone and in {len(LAYOUTS)} full pages")
     return 1 if complaints else 0
 
 

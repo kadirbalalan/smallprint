@@ -12,7 +12,7 @@ import textwrap
 from . import __version__, match
 from .check import FAILED, LEAKED, NOT_READ, Report, Result, check_pages
 from .command import Command
-from .pages import DEBATABLE, GROUPS, HIDDEN, MUST, all_pages, select
+from .pages import DEBATABLE, GROUPS, HIDDEN, LAYOUTS, MUST, all_pages, select
 
 EPILOG = """\
 how the command gets the page:
@@ -31,12 +31,14 @@ def main(argv: list[str] | None = None) -> int:
                                      description="Find out what your page-to-text step leaves out.", epilog=EPILOG)
     parser.add_argument("command", nargs="*", help="the page-to-text command to test, after --")
     parser.add_argument("--only", metavar="IDS", help="run only these pages, separated by commas")
+    parser.add_argument("--layout", choices=LAYOUTS, default="",
+                        help="put each page into the middle of a full page of this kind")
     parser.add_argument("--fail-on", metavar="GROUPS", default=MUST,
                         help="groups that set exit code 1: must, debatable, hidden (default: must)")
     parser.add_argument("--allow", metavar="IDS", default="", help="pages that may go wrong without failing the run")
     parser.add_argument("--json", action="store_true", help="print the full result as JSON")
     parser.add_argument("--list", action="store_true", help="list the test pages")
-    parser.add_argument("--show", metavar="ID", 
+    parser.add_argument("--show", metavar="ID",
                         help="explain one page and print its HTML (and the output, with a command)")
     parser.add_argument("--timeout", type=float, default=60, metavar="S", help="seconds for each page (default: 60)")
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1), metavar="N",
@@ -50,8 +52,8 @@ def main(argv: list[str] | None = None) -> int:
     allow = _split(args.allow)
     try:
         select(allow)
-        pages = select(_split(args.only or ""))
-        shown = select([args.show])[0] if args.show else None
+        pages = select(_split(args.only or ""), args.layout)
+        shown = select([args.show], args.layout)[0] if args.show else None
     except KeyError as error:
         parser.error(f"no such page: {error.args[0]} (see smallprint --list)")
 
@@ -84,7 +86,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def render(report: Report, title: str, colour: bool = False) -> str:
-    lines = [f"smallprint {__version__}  {len(report.results)} pages  {title}", ""]
+    layout = report.results[0].page.layout
+    inside = f" inside a full page ({layout})" if layout else ""
+    lines = [f"smallprint {__version__}  {len(report.results)} pages{inside}  {title}", ""]
     sections = ((MUST, "A reader sees this. The output should have it."),
                 (DEBATABLE, "A reader can see this. Good tools disagree about it."),
                 (HIDDEN, "No reader sees this. It is in the output."))
